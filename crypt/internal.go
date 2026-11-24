@@ -21,28 +21,39 @@ func digest(input interface{}, hasher hash.Hash) (string, error) {
 func process(in interface{}, hasher *hash.Hash) error {
 
 	if in == nil {
-		_, err := fmt.Fprint(*hasher, reflect.ValueOf(nil))
-		if err != nil {
-			return err
-		}
-
-		return nil
+		_, err := fmt.Fprint(*hasher, "<nil>")
+		return err
 	}
 
-	if t, ok := in.(time.Time); ok {
-		tStr := t.Format(time.RFC3339)
-		if err := process(tStr, hasher); err != nil {
-			return err
+	fieldValue := reflect.ValueOf(in)
+
+	for fieldValue.IsValid() {
+		switch fieldValue.Kind() {
+		case reflect.Interface, reflect.Ptr:
+			if fieldValue.IsNil() {
+				_, err := fmt.Fprint(*hasher, "<nil>")
+				return err
+			}
+
+			fieldValue = fieldValue.Elem()
+
+		default:
+			goto resolved
 		}
 	}
 
-	fieldValue := reflect.Indirect(reflect.ValueOf(in))
-	fieldKind := fieldValue.Type().Kind()
+resolved:
 	if !fieldValue.IsValid() {
 		return nil
 	}
 
-	switch fieldKind {
+	if fieldValue.CanInterface() {
+		if t, ok := fieldValue.Interface().(time.Time); ok {
+			return process(t.Format(time.RFC3339Nano), hasher)
+		}
+	}
+
+	switch fieldValue.Kind() {
 	case reflect.Map:
 		keyHash := make([]string, len(fieldValue.MapKeys()))
 		keyHashValue := make(map[string]reflect.Value)
@@ -60,46 +71,61 @@ func process(in interface{}, hasher *hash.Hash) error {
 		sort.Strings(keyHash)
 
 		for _, kh := range keyHash {
-			_, err := fmt.Fprint(*hasher, kh)
-			if err != nil {
+			if _, err := fmt.Fprint(*hasher, kh); err != nil {
 				return err
 			}
+
 			vh, err := digest(keyHashValue[kh].Interface(), *hasher)
 			if err != nil {
 				return err
 			}
 
-			_, err = fmt.Fprint(*hasher, vh)
-			if err != nil {
+			if _, err := fmt.Fprint(*hasher, vh); err != nil {
 				return err
 			}
 		}
 
-	case reflect.Struct, reflect.Ptr:
+	case reflect.Struct:
 		for i := 0; i < fieldValue.NumField(); i++ {
-			fieldTag := fieldValue.Type().Field(i).Tag.Get("hash")
+			field := fieldValue.Type().Field(i)
 			fv := fieldValue.Field(i)
 
-			if !fv.IsValid() || fieldTag == "ignore" {
+			if field.Tag.Get("hash") == "ignore" {
 				continue
 			}
 
-			var valOf interface{}
-			if reflect.Indirect(fv).CanInterface() {
-				valOf = reflect.Indirect(fv).Interface()
-			} else {
-				return nil
+			if !fv.IsValid() {
+				continue
 			}
 
-			if err := process(valOf, hasher); err != nil {
-				return nil
+			if !fv.CanInterface() {
+				return fmt.Errorf(
+					"cannot hash unexported field %s of %s",
+					field.Name,
+					fieldValue.Type(),
+				)
+			}
+
+			if err := process(fv.Interface(), hasher); err != nil {
+				return err
 			}
 		}
 
 	case reflect.Slice, reflect.Array:
 		var hashesAr []string
+
 		for it := 0; it < fieldValue.Len(); it++ {
-			itH, err := digest(reflect.Indirect(fieldValue.Index(it)).Interface(), *hasher)
+			item := fieldValue.Index(it)
+
+			if !item.CanInterface() {
+				return fmt.Errorf(
+					"cannot hash element %d of %s",
+					it,
+					fieldValue.Type(),
+				)
+			}
+
+			itH, err := digest(item.Interface(), *hasher)
 			if err != nil {
 				return err
 			}
@@ -108,6 +134,7 @@ func process(in interface{}, hasher *hash.Hash) error {
 		}
 
 		sort.Strings(hashesAr)
+
 		for _, h := range hashesAr {
 			if err := process(h, hasher); err != nil {
 				return err
@@ -115,8 +142,12 @@ func process(in interface{}, hasher *hash.Hash) error {
 		}
 
 	default:
-		if _, err := fmt.Fprint(*hasher, reflect.ValueOf(fieldValue).Interface()); err != nil {
-			return nil
+		if !fieldValue.CanInterface() {
+			return fmt.Errorf("cannot hash value of type %s", fieldValue.Type())
+		}
+
+		if _, err := fmt.Fprint(*hasher, fieldValue.Interface()); err != nil {
+			return err
 		}
 	}
 
