@@ -3,8 +3,8 @@ package gppercentage
 import (
 	"errors"
 
-	gpfloat64 "github.com/vagnerpraia/gopkg/util/datatype/float64"
-	gpint "github.com/vagnerpraia/gopkg/util/datatype/int"
+	gpfloat64 "github.com/vagnerpraia/gopkg/datatype/float64"
+	gpint "github.com/vagnerpraia/gopkg/datatype/int"
 )
 
 func PercentualInts(total int, partial int) float64 {

@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	gpslice "github.com/vagnerpraia/gopkg/util/datatype/slice"
+	gpslice "github.com/vagnerpraia/gopkg/datatype/slice"
 )
 
 func ToStringDefault(flt float64) string {

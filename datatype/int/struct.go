@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	gpslice "github.com/vagnerpraia/gopkg/util/datatype/slice"
+	gpslice "github.com/vagnerpraia/gopkg/datatype/slice"
 )
 
 type Int struct {
